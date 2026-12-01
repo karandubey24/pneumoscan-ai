@@ -1,0 +1,3 @@
+model,accuracy,precision,recall,f1,auc,FN,FP
+ResNet50,0.965,0.983,0.966,0.975,0.995,21,10
+MobileNetV2 (earlier run),0.958,0.978,0.961,0.97,0.99,24,13
