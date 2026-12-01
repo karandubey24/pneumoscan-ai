@@ -7,3 +7,4 @@ kaggle.json
 *.zip
 samples/
 models/*_ckpt.keras
+models/pneumoscan_resnet50*.keras
