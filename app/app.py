@@ -8,20 +8,24 @@ import tensorflow as tf
 from PIL import Image
 from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 
+import ui
+
 IMG = 224
 ROOT = Path(__file__).resolve().parent.parent
+MODEL_PATH = ROOT / "models" / "pneumoscan_mobilenetv2.keras"
+THR_PATH = ROOT / "models" / "threshold.json"
 
-st.set_page_config(page_title="PneumoScan AI", page_icon="🫁")
+st.set_page_config(page_title="PneumoScan AI", page_icon="🫁", layout="wide")
+st.markdown(ui.CSS, unsafe_allow_html=True)
+st.sidebar.markdown(ui.sidebar_html(), unsafe_allow_html=True)
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Waking up the AI...")
 def load_all():
-    model = tf.keras.models.load_model(
-        str(ROOT / "models" / "pneumoscan_mobilenetv2.keras"), compile=False)
-    with open(ROOT / "models" / "threshold.json") as f:
+    model = tf.keras.models.load_model(str(MODEL_PATH), compile=False)
+    with open(THR_PATH) as f:
         thr = float(json.load(f)["threshold"])
-    grad = tf.keras.Model(model.inputs,
-                          [model.get_layer("out_relu").output, model.output])
+    grad = tf.keras.Model(model.inputs, [model.get_layer("out_relu").output, model.output])
     return model, grad, thr
 
 
@@ -52,35 +56,41 @@ def fit(img, size=450):
     return cv2.resize(img, (int(w * s), int(h * s)))
 
 
-st.title("🫁 PneumoScan AI")
-st.caption("Chest X-ray pneumonia screening demo (BCA minor project)")
-st.warning("Educational prototype. NOT a medical device. Never use it to make "
-           "health decisions. Always consult a qualified doctor.")
+if not MODEL_PATH.exists() or not THR_PATH.exists():
+    st.error("Model files not found. Put pneumoscan_mobilenetv2.keras and threshold.json in the models folder.")
+    st.stop()
 
 model, grad_model, thr = load_all()
 
-file = st.file_uploader("Upload a chest X-ray image", type=["jpg", "jpeg", "png"])
+st.markdown(ui.hero(), unsafe_allow_html=True)
+tab_check, tab_how, tab_limits = st.tabs(["🔍 Check an X-ray", "📘 How it works", "⚠️ Limits"])
 
-if file is not None:
-    img = np.array(Image.open(file).convert("RGB"))
-    cam, prob = gradcam(grad_model, img)
-
-    if prob >= thr:
-        st.error(f"Possible pneumonia pattern detected (score {prob:.2f}, threshold {thr:.2f})")
+with tab_check:
+    st.markdown(ui.steps(), unsafe_allow_html=True)
+    file = st.file_uploader("Drop a chest X-ray here", type=["jpg", "jpeg", "png"])
+    if file is None:
+        st.markdown(ui.empty_state(), unsafe_allow_html=True)
     else:
-        st.success(f"No pneumonia pattern detected (score {prob:.2f}, threshold {thr:.2f})")
-    st.progress(min(max(prob, 0.0), 1.0), text="Model score for pneumonia (0 to 1)")
+        try:
+            img = np.array(Image.open(file).convert("RGB"))
+        except Exception:
+            st.error("Sorry, this file could not be read as an image. Please try a JPG or PNG.")
+            st.stop()
+        with st.spinner("The AI is looking at your X-ray..."):
+            cam, prob = gradcam(grad_model, img)
+        st.markdown(ui.verdict(prob, thr) + ui.meter(prob, thr), unsafe_allow_html=True)
+        c1, c2 = st.columns(2)
+        c1.markdown(ui.caption("Your X-ray"), unsafe_allow_html=True)
+        c1.image(fit(img))
+        c2.markdown(ui.caption("Where the AI looked"), unsafe_allow_html=True)
+        c2.image(fit(overlay(img, cam)))
+        st.markdown(ui.heat_legend(), unsafe_allow_html=True)
 
-    c1, c2 = st.columns(2)
-    c1.image(fit(img), caption="Uploaded image")
-    c2.image(fit(overlay(img, cam)), caption="Grad-CAM: where the model looked")
+with tab_how:
+    st.markdown(ui.info_cards(), unsafe_allow_html=True)
+    st.markdown(ui.results_card(), unsafe_allow_html=True)
 
-with st.expander("Limitations (please read)"):
-    st.write(
-        "- Trained on one public dataset of chest X-rays, which (as far as we know) "
-        "comes from young patients at a single hospital. It may not work on adults or "
-        "other hospitals.\n"
-        "- It only separates Normal vs Pneumonia. It does not detect other diseases.\n"
-        "- It cannot check whether an uploaded picture is really a chest X-ray.\n"
-        "- It can miss real cases (false negatives) and raise false alarms."
-    )
+with tab_limits:
+    st.markdown(ui.limits_card(), unsafe_allow_html=True)
+
+st.markdown(ui.footer(), unsafe_allow_html=True)
